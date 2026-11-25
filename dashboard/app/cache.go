@@ -98,6 +98,9 @@ func buildAndStoreCached(ctx context.Context, bugs []*Bug, backports []*rawBackp
 		Subsystems: make(map[string]CachedBugStats),
 	}
 	for _, bug := range bugs {
+		if bug.Synthesis == BugSynthesisPlaceholder {
+			continue
+		}
 		if bug.Status == BugStatusOpen && accessLevel < bug.sanitizeAccess(ctx, accessLevel) {
 			continue
 		}

@@ -457,6 +457,9 @@ func createNotification(ctx context.Context, typ dashapi.BugNotif, public bool, 
 }
 
 func currentReporting(ctx context.Context, bug *Bug) (*Reporting, *BugReporting, int, string, error) {
+	if bug.Synthesis == BugSynthesisPlaceholder {
+		return nil, nil, 0, "placeholder bug", nil
+	}
 	if bug.NumCrashes == 0 {
 		// This is possible during the short window when we already created a bug,
 		// but did not attach the first crash to it yet. We need to avoid reporting this bug yet

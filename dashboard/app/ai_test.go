@@ -4125,3 +4125,117 @@ func TestAIBisectFixScheduling(t *testing.T) {
 	c.advanceTime(49 * time.Hour)
 	bisect("", nil)
 }
+
+func TestPlaceholderBugIsolation(t *testing.T) {
+	c := NewSpannerCtx(t)
+	defer c.Close()
+
+	build := testBuild(1)
+	c.aiClient.UploadBuild(build)
+	crash := testCrash(build, 1)
+	c.aiClient.ReportCrash(crash)
+	extID := c.aiClient.pollEmailExtID()
+	realBug, _, _ := c.loadBug(extID)
+
+	ns := realBug.Namespace
+	makePlaceholder := func(id string, status int) *Bug {
+		bug := &Bug{
+			Namespace:      ns,
+			Title:          "AI candidate " + id,
+			Status:         status,
+			NumCrashes:     1,
+			HasReport:      true,
+			FirstTime:      c.mockedTime,
+			LastTime:       c.mockedTime,
+			Reporting:      realBug.Reporting,
+			Synthesis:      BugSynthesisPlaceholder,
+			SynthesisJobID: id,
+		}
+		_, err := db.Put(c.ctx, bug.key(c.ctx), bug)
+		require.NoError(t, err)
+		return bug
+	}
+	openPH := makePlaceholder("job-open", BugStatusOpen)
+	closedPH := makePlaceholder("job-closed", BugStatusInvalid)
+
+	// sanitizeAccess always requires AccessAdmin, even after closing as BugStatusInvalid.
+	for _, bug := range []*Bug{openPH, closedPH} {
+		for _, level := range []AccessLevel{AccessPublic, AccessUser, AccessAdmin} {
+			assert.Equal(t, AccessAdmin, bug.sanitizeAccess(c.ctx, level))
+		}
+	}
+
+	// currentReporting and needReport refuse placeholders.
+	rep, _, _, status, err := currentReporting(c.ctx, openPH)
+	require.NoError(t, err)
+	assert.Nil(t, rep)
+	assert.Equal(t, "placeholder bug", status)
+
+	// workflowsForBug returns empty for placeholders.
+	assert.Empty(t, workflowsForBug(c.ctx, openPH, false))
+	assert.Empty(t, workflowsForBug(c.ctx, openPH, true))
+
+	// aiBugJobCreate rejects placeholders and disallowed workflows (repro-func-c) on real bugs.
+	c.pollAIJob(t, "agent1",
+		dashapi.AIWorkflow{Type: ai.WorkflowReproC, Name: string(ai.WorkflowReproC)},
+		dashapi.AIWorkflow{Type: ai.WorkflowReproFuncC, Name: string(ai.WorkflowReproFuncC)},
+	)
+	_, err = aiBugJobCreate(c.ctx, string(ai.WorkflowReproC), openPH, nil)
+	require.ErrorContains(t, err, "is not allowed for this bug")
+	_, err = aiBugJobCreate(c.ctx, string(ai.WorkflowReproFuncC), realBug, nil)
+	require.ErrorContains(t, err, "is not allowed for this bug")
+
+	// buildAndStoreCached excludes both open and closed placeholders at every access level.
+	allBugs := []*Bug{realBug, openPH, closedPH}
+	for _, level := range []AccessLevel{AccessPublic, AccessUser, AccessAdmin} {
+		cached, err := buildAndStoreCached(c.ctx, allBugs, nil, ns, level)
+		require.NoError(t, err)
+		assert.Zero(t, cached.Total.Invalid, "level=%v", level)
+		assert.LessOrEqual(t, cached.Total.Open, 1, "level=%v", level)
+	}
+
+	// Graph loaders exclude placeholders.
+	graphBugs, err := loadGraphBugs(c.ctx, ns)
+	require.NoError(t, err)
+	for _, bug := range graphBugs {
+		assert.NotEqual(t, BugSynthesisPlaceholder, bug.Synthesis)
+	}
+	for _, bug := range filterStableGraphBugs(c.ctx, allBugs, ns) {
+		assert.NotEqual(t, BugSynthesisPlaceholder, bug.Synthesis)
+	}
+}
+
+func TestReproFuncCSchemaClone(t *testing.T) {
+	c := NewSpannerCtx(t)
+	defer c.Close()
+
+	jobID, err := aidb.CreateJob(c.ctx, &aidb.Job{
+		Type:           ai.WorkflowReproFuncC,
+		Workflow:       string(ai.WorkflowReproFuncC),
+		Namespace:      "ains",
+		Description:    "netlink_sendmsg",
+		CreatedBy:      spanner.NullString{StringVal: "user@example.com", Valid: true},
+		SynthesisState: spanner.NullString{StringVal: "test-error", Valid: true},
+	})
+	require.NoError(t, err)
+
+	loaded, err := aidb.LoadJob(c.ctx, jobID)
+	require.NoError(t, err)
+	assert.Equal(t, spanner.NullString{StringVal: "user@example.com", Valid: true}, loaded.CreatedBy)
+	assert.Equal(t, spanner.NullString{StringVal: "test-error", Valid: true}, loaded.SynthesisState)
+
+	summaries, err := aidb.LoadNamespaceJobsSummary(c.ctx, "ains", &aidb.JobFilter{
+		Workflow: string(ai.WorkflowReproFuncC),
+	})
+	require.NoError(t, err)
+	require.Len(t, summaries, 1)
+	assert.Equal(t, loaded.CreatedBy, summaries[0].CreatedBy)
+	assert.Equal(t, loaded.SynthesisState, summaries[0].SynthesisState)
+
+	clonedID, err := aidb.RestartJob(c.ctx, jobID)
+	require.NoError(t, err)
+	cloned, err := aidb.LoadJob(c.ctx, clonedID)
+	require.NoError(t, err)
+	assert.Equal(t, loaded.CreatedBy, cloned.CreatedBy)
+	assert.False(t, cloned.SynthesisState.Valid)
+}

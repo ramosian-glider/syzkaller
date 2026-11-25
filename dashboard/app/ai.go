@@ -1970,6 +1970,9 @@ func aiBugJobCreate(ctx context.Context, workflow string, bug *Bug, extraArgs ma
 	if typ == "" {
 		return "", fmt.Errorf("workflow %v does not exist", workflow)
 	}
+	if bug.Synthesis == BugSynthesisPlaceholder || typ == ai.WorkflowReproFuncC {
+		return "", fmt.Errorf("%w: workflow %v is not allowed for this bug", ErrClientBadRequest, workflow)
+	}
 	if typ == ai.WorkflowPatching && !canPatchBug(ctx, bug) {
 		return "", fmt.Errorf("%w: AI patches of the namespace are published, but the bug is not public",
 			ErrClientBadRequest)
@@ -2925,6 +2928,9 @@ func canAutoBisectFix(ctx context.Context, bug *Bug, typ crash.Type) bool {
 
 func workflowsForBug(ctx context.Context, bug *Bug, manual bool) map[ai.WorkflowType]bool {
 	workflows := make(map[ai.WorkflowType]bool)
+	if bug.Synthesis == BugSynthesisPlaceholder {
+		return workflows
+	}
 	typ := crash.TitleToType(bug.Title)
 	// UAF bugs stuck in last but one reporting.
 	if typ.IsUAF() && len(bug.Reporting) > 1 &&

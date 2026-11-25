@@ -218,6 +218,9 @@ func checkJobTextAccess(ctx context.Context, r *http.Request, field string, id i
 // reportingAccessLevel returns the access level of the bug based on its current reporting stage,
 // ignoring visibility overrides for fixed/invalid bugs and without mutating the bug.
 func (bug *Bug) reportingAccessLevel(ctx context.Context) AccessLevel {
+	if bug.Synthesis == BugSynthesisPlaceholder {
+		return AccessAdmin
+	}
 	ns := getNsConfig(ctx, bug.Namespace)
 	for ri := len(bug.Reporting) - 1; ri >= 0; ri-- {
 		bugReporting := &bug.Reporting[ri]
@@ -229,6 +232,9 @@ func (bug *Bug) reportingAccessLevel(ctx context.Context) AccessLevel {
 }
 
 func (bug *Bug) sanitizeAccess(ctx context.Context, currentLevel AccessLevel) AccessLevel {
+	if bug.Synthesis == BugSynthesisPlaceholder {
+		return AccessAdmin
+	}
 	bugLevel := bug.reportingAccessLevel(ctx)
 	if currentLevel < bugLevel {
 		if bug.Status == BugStatusInvalid ||

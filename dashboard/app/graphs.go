@@ -341,6 +341,9 @@ func loadGraphBugs(ctx context.Context, ns string) ([]*Bug, error) {
 	fixes := make(map[string]bool)
 	lastReporting := getNsConfig(ctx, ns).lastActiveReporting()
 	for _, bug := range bugs {
+		if bug.Synthesis == BugSynthesisPlaceholder {
+			continue
+		}
 		if bug.Reporting[lastReporting].Reported.IsZero() {
 			// Bugs with fixing commits are considered public (see Bug.sanitizeAccess).
 			if bug.Status == BugStatusOpen && len(bug.Commits) == 0 {
@@ -391,6 +394,9 @@ func filterStableGraphBugs(ctx context.Context, bugs []*Bug, ns string) []*Bug {
 }
 
 func isStableBug(ctx context.Context, bug *Bug, lastReporting int) bool {
+	if bug.Synthesis == BugSynthesisPlaceholder {
+		return false
+	}
 	// Bugs with fixing commits are considered public (see Bug.sanitizeAccess).
 	if !bug.Reporting[lastReporting].Reported.IsZero() ||
 		bug.Status == BugStatusFixed || len(bug.Commits) != 0 {
@@ -898,7 +904,7 @@ func handleGraphCrashes(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	accessLevel := accessLevel(ctx, r)
 	nbugs := 0
 	for _, bug := range bugs {
-		if accessLevel < bug.sanitizeAccess(ctx, accessLevel) {
+		if bug.Synthesis == BugSynthesisPlaceholder || accessLevel < bug.sanitizeAccess(ctx, accessLevel) {
 			continue
 		}
 		bugs[nbugs] = bug
