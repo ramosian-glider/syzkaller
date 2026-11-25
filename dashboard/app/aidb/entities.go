@@ -70,6 +70,8 @@ type Job struct {
 	Correct           spanner.NullBool
 	Aborted           bool
 	ParentReportingID spanner.NullString
+	CreatedBy         spanner.NullString
+	SynthesisState    spanner.NullString
 }
 
 type TrajectorySpan struct {

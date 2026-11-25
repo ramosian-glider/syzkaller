@@ -1,0 +1,2 @@
+ALTER TABLE Jobs DROP COLUMN SynthesisState;
+ALTER TABLE Jobs DROP COLUMN CreatedBy;

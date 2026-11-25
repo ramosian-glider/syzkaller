@@ -169,6 +169,10 @@ type Bug struct {
 	// It's a periodically updated copy of what is stored in the AI database (see handleAIPatchSync),
 	// so it may be slightly outdated.
 	AIPatch BugAIPatch
+	// Synthesis classifies bugs created for or by function-directed C reproducer workflows.
+	Synthesis BugSynthesis
+	// SynthesisJobID is the originating AI job ID for placeholder and AI-found bugs.
+	SynthesisJobID string `datastore:",noindex"`
 }
 
 // BugAIPatch is the state of the AI-generated patches for a bug. If there are several patches,
@@ -212,6 +216,14 @@ func (patch BugAIPatch) equal(other BugAIPatch) bool {
 		patch.Posted.Equal(other.Posted) && patch.LastComment.Equal(other.LastComment) &&
 		patch.Held == other.Held
 }
+
+type BugSynthesis int
+
+const (
+	BugSynthesisNone        BugSynthesis = iota
+	BugSynthesisPlaceholder              // hidden parent bug for an unconfirmed AI candidate test job
+	BugSynthesisFound                    // bug created from a verified AI-generated C reproducer
+)
 
 // BugAIBisect holds the result of an AI cause or fix bisection job of a bug.
 // A present result (see present) is one of the following:
@@ -728,9 +740,10 @@ type Job struct {
 	// Provided by user:
 	KernelRepo      string
 	KernelBranch    string
-	Patch           int64 // reference to Patch text entity
-	KernelConfig    int64 // reference to the kernel config entity
-	CandidateReproC int64 // reference to ReproC text entity (for C reproducer testing)
+	Patch           int64  // reference to Patch text entity
+	KernelConfig    int64  // reference to the kernel config entity
+	CandidateReproC int64  // reference to ReproC text entity (for C reproducer testing)
+	AIJobID         string // originating Spanner aidb.Job ID for AI-dispatched test jobs
 
 	Attempts    int       // number of times we tried to execute this job
 	IsRunning   bool      // the job might have been started, but never finished

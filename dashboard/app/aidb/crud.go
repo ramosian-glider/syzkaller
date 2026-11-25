@@ -210,6 +210,7 @@ func cloneJob(ctx context.Context, orig *Job) *Job {
 		Link:              orig.Link,
 		Args:              orig.Args,
 		ParentReportingID: orig.ParentReportingID,
+		CreatedBy:         orig.CreatedBy,
 	}
 }
 
@@ -741,7 +742,7 @@ func selectJobsSummary() string {
 	return `SELECT ID, Type, Workflow, Namespace, BugID, ExternalBugID, 
 		Description, Link, Created, Started, Finished, CodeRevision, 
 		SUBSTR(Error, 1, 201) AS Error, AgentName, Results, Correct, 
-		Aborted, ParentReportingID FROM Jobs `
+		Aborted, ParentReportingID, CreatedBy, SynthesisState FROM Jobs `
 }
 
 func selectTrajectorySpans() string {
